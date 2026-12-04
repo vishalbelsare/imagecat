@@ -3,21 +3,28 @@
 <pgeConfig>
 
   <!-- How to run the PGE -->
-  <exe dir="[JobDir]" shell="/bin/bash">
+  <exe dir="[JobDir]" shell="bash">
      <cmd>export PATH=[OODT_HOME]/bin/:${PATH}</cmd>
-     <cmd>shopt -s expand_aliases</cmd>
      <cmd>echo "Creating working dirs"</cmd>
-     <cmd>mkdir [JobOutputDir] ; mkdir [JobInputDir]</cmd>
+     <cmd>mkdir -p [JobOutputDir] ; mkdir -p [JobInputDir]</cmd>
      <cmd>echo "Staging file [ChunkFilePath] to [JobInputDir]"</cmd>
      <cmd>cp -R [ChunkFilePath] [JobInputDir]</cmd>
-     <cmd>solrcell_ingest [JobInputDir]/[Filename]</cmd>
-     <cmd>python2.7 [PGE_ROOT]/bin/sha1sum/sha1sum.py -s [SolrUrl]</cmd>
+     <cmd>[PYTHON_EXECUTABLE] [PGE_ROOT]/bin/imagecat-ocr/imagecat-ocr.py -f [JobInputDir]/[Filename] -s [SolrUrl] --model [OcrModel]</cmd>
+     <!-- A receipt, so that "this chunk has been OCR'd" is a fact in
+          the catalogue rather than something only the log knows.
+          OcrSettled counts these against ChunkList products; without
+          one per chunk there is no number to compare, and the corpus
+          stages cannot be gated at all. -->
+     <cmd>echo "chunk=[Filename] images=$(grep -c . [JobInputDir]/[Filename])" [GreaterThan] [JobOutputDir]/ocr_[Filename]</cmd>
    </exe>
 
   <!-- Files to ingest -->
   <output>
  <!-- one or more of these -->
     <dir path="[JobOutputDir]" createBeforeExe="false">
+       <files regExp="ocr_.*\.txt"
+              metFileWriterClass="org.apache.oodt.cas.pge.writers.metlist.MetadataListPcsMetFileWriter"
+              args="[PGE_ROOT]/extractors/metout/ocrchunk_metout.xml"/>
     </dir>
 
   </output>
@@ -38,7 +45,7 @@
 
     <metadata key="ProductionDateTime" val="[DATE.UTC]"/>
     <metadata key="DateMilis" val="[DATE_TO_MILLIS([ProductionDateTime],UTC_FORMAT,1970-01-01)]"/>
-    <metadata key="JobDir" val="[OODT_HOME]/data/jobs/crawl/[DateMilis]"/>
+    <metadata key="JobDir" val="[OODT_HOME]/data/jobs/crawl/[DateMilis]_chunk[ChunkNum]"/>
     <metadata key="JobInputDir" val="[JobDir]/input"/>
     <metadata key="JobOutputDir" val="[JobDir]/output"/>
     <metadata key="JobLogDir" val="[JobDir]/logs"/>

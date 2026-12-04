@@ -66,6 +66,9 @@ WORKFLOW_EXEC=wmgr
 RESMGR_EXEC=resmgr
 FILEMGR_EXEC=filemgr
 TOMCAT_EXEC=catalina.sh
+SOLR_EXEC=solr
+SOLR_SERVER_HOME="$OODT_BASE"/solr-server
+SOLR_PORT=${SOLR_PORT:-8983}
 
 # Check that target executable exists
 if [ ! -x "$FILEMGR_HOME"/bin/"$FILEMGR_EXEC" ]; then
@@ -95,11 +98,43 @@ if [ ! -x "$OODT_BASE"/tomcat/bin/"$TOMCAT_EXEC" ]; then
   exit 1
 fi
 
+
+ensure_workflow_instance_schema() {
+  schema_props="$OODT_BASE/workflow/etc/workflow.properties"
+  [ -f "$schema_props" ] || return 0
+  if [ -n "$JAVA_HOME" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+    schema_java="$JAVA_HOME/bin/java"
+  else
+    schema_java=java
+  fi
+  # Before the Workflow Manager starts. HSQLDB in file mode belongs to one
+  # process at a time, so this cannot be done once the manager holds the
+  # lock. The tool no-ops when the configured repository is Lucene, so it is
+  # safe to run unconditionally. No .sql argument: the schema ships inside
+  # cas-workflow. ImageCat carried a copy of both until Mnemosyne 1.13.1.
+  "$schema_java" -cp "$OODT_BASE/workflow/lib/*" \
+    org.apache.oodt.cas.workflow.instrepo.WorkflowInstanceSchema \
+    "$schema_props" \
+    || echo "Could not verify the workflow instance database; starting anyway."
+}
+
 if [ "$1" = "start" ]; then
   exec "$FILEMGR_HOME"/bin/"$FILEMGR_EXEC" start "$@" >> "$OODT_OUT" 2>&1  &
+  ensure_workflow_instance_schema
   exec "$WORKFLOW_HOME"/bin/"$WORKFLOW_EXEC" start "$@" >> "$OODT_OUT" 2>&1  &
   exec "$RESMGR_HOME"/bin/"$RESMGR_EXEC" start "$@" >> "$OODT_OUT" 2>&1  &  
   exec "$OODT_BASE"/tomcat/bin/"$TOMCAT_EXEC" start "$@" >> "$OODT_OUT" 2>&1 &
+  # Solr runs as its own application now, with its own Jetty, rather than as a
+  # war inside Tomcat. --solr-home points it at the imagecat and oodt-fm cores.
+  if [ -x "$SOLR_SERVER_HOME"/bin/"$SOLR_EXEC" ]; then
+    nohup "$SOLR_SERVER_HOME"/bin/"$SOLR_EXEC" start -p "$SOLR_PORT" \
+      --solr-home "$OODT_BASE"/solr --user-managed >> "$OODT_OUT" 2>&1 &
+  fi
+  # ImageSpace is a Python sidecar (FastAPI), same idea as Solr: own
+  # process, own port. No-op if the module was not packed into this distro.
+  if [ -x "$OODT_BASE"/bin/imagespace ]; then
+    "$OODT_BASE"/bin/imagespace start >> "$OODT_OUT" 2>&1 || true
+  fi
   sleep 0.2s
 # Print confirmation messages to the end user
 # FileManager
@@ -153,11 +188,25 @@ if [ "$1" = "start" ]; then
         echo -e 'Starting OODT Workflow Manager [' $'\e[31m' 'Failed' $'\e[00m' ']'
     fi
   fi
+
+# ImageSpace
+  if [ -e "$OODT_BASE/run/imagespace.pid" ] && kill -0 "$(cat "$OODT_BASE/run/imagespace.pid")" > /dev/null 2>&1;
+  then
+      echo -e 'Starting ImageSpace [' $'\e[32m' 'Successful' $'\e[00m' ']'
+  else
+      echo -e 'Starting ImageSpace [' $'\e[31m' 'Failed' $'\e[00m' ']'
+  fi
 elif [ "$1" = "stop" ]; then
   exec "$FILEMGR_HOME"/bin/"$FILEMGR_EXEC" stop "$@" >> "$OODT_OUT" 2>&1  &
   exec "$WORKFLOW_HOME"/bin/"$WORKFLOW_EXEC" stop "$@" >> "$OODT_OUT" 2>&1 &
   exec "$RESMGR_HOME"/bin/"$RESMGR_EXEC" stop "$@" >> "$OODT_OUT" 2>&1 &
   exec "$OODT_BASE"/tomcat/bin/"$TOMCAT_EXEC" stop "$@" >> "$OODT_OUT" 2>&1 &
+  if [ -x "$SOLR_SERVER_HOME"/bin/"$SOLR_EXEC" ]; then
+    "$SOLR_SERVER_HOME"/bin/"$SOLR_EXEC" stop -p "$SOLR_PORT" >> "$OODT_OUT" 2>&1 &
+  fi
+  if [ -x "$OODT_BASE"/bin/imagespace ]; then
+    "$OODT_BASE"/bin/imagespace stop >> "$OODT_OUT" 2>&1 || true
+  fi
 else
   echo "Usage: oodt.sh ( commands ... )"
   echo "commands:"

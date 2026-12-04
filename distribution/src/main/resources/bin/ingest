@@ -24,10 +24,10 @@ if [ "$#" -ne 1 ]; then
 else
 	export PRODUCT_PATH=$1
 	$DIR_PATH/../crawler/bin/crawler_launcher \
-	--filemgrUrl http://localhost:9000 \
+	--filemgrUrl ${FILEMGR_URL:-http://localhost:9000} \
 	--operation --launchMetCrawler \
 	--clientTransferer org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory \
 	--productPath $1 \
 	--metExtractor org.apache.oodt.cas.metadata.extractors.TikaCmdLineMetExtractor \
-	--metExtractorConfig /home/mattmann/data/exp5/image_catalog/deploy/data/met/tika.conf
+	--metExtractorConfig ${OODT_HOME}/data/met/tika.conf
 fi

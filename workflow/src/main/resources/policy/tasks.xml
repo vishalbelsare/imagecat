@@ -15,7 +15,7 @@
    limitations under the License.
   -->
 <cas:tasks xmlns:cas="http://oodt.jpl.nasa.gov/1.0/cas">
-  <task id="urn:memex:IngestInPlaceTask" name="IngestInPlace" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+  <task id="urn:imagecat:IngestInPlaceTask" name="IngestInPlace" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
     <conditions/>
     <configuration>
       <property name="PGETask_Name" value="IngestInPlace"/>
@@ -26,12 +26,14 @@
       <property name="PCS_MetFileExtension" value="met"/>
       <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory"/>
       <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
-      <property name="SolrUrl" value="http://localhost:8081/solr/imagecatdev/"/>
+      <property name="SolrUrl" value="[SOLR_URL]" envReplace="true"/>
+      <property name="PYTHON_EXECUTABLE" value="[PYTHON_EXECUTABLE]" envReplace="true"/>
+      <property name="OcrModel" value="paddle"/>
     </configuration>
     <requiredMetFields/>
   </task>
 
-  <task id="urn:memex:Chunker" name="Chunker" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+  <task id="urn:imagecat:Chunker" name="Chunker" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
     <conditions/>
     <configuration>
       <property name="PGETask_Name" value="Chunker"/>
@@ -42,13 +44,13 @@
       <property name="PCS_MetFileExtension" value="met"/>
       <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.LocalDataTransferFactory"/>
       <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
-      <property name="CrawlTaskId" value="urn:memex:Crawl"/>
+      <property name="PYTHON_EXECUTABLE" value="[PYTHON_EXECUTABLE]" envReplace="true"/>
       <property name="ChunkSize" value="50000"/>
     </configuration>
     <requiredMetFields/>
   </task>
 
-  <task id="urn:memex:CheckFailedTask" name="CheckFailed" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+  <task id="urn:imagecat:CheckFailedTask" name="CheckFailed" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
     <conditions/>
     <configuration>
       <property name="PGETask_Name" value="CheckFailed"/>
@@ -60,7 +62,85 @@
       <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory"/>
       <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
       <property name="ChunkDir" value="[OODT_HOME]/data/archive/chunks" envReplace="true"/>
-      <property name="SolrUrl" value="http://localhost:8081/solr/imagecatdev/"/>
+      <property name="SolrUrl" value="[SOLR_URL]" envReplace="true"/>
+      <property name="PYTHON_EXECUTABLE" value="[PYTHON_EXECUTABLE]" envReplace="true"/>
+    </configuration>
+    <requiredMetFields/>
+  </task>
+
+  <task id="urn:imagecat:OcrTask" name="OCR" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+    <conditions/>
+    <configuration>
+      <property name="PGETask_Name" value="OCR"/>
+      <property name="PGETask_ConfigFilePath" value="[PGE_ROOT]/policy/PgeConfig_Ocr.xml" envReplace="true"/>
+      <property name="PGETask_DumpMetadata" value="true"/>
+      <property name="PCS_WorkflowManagerUrl" value="[WORKFLOW_URL]" envReplace="true"/>
+      <property name="PCS_FileManagerUrl" value="[FILEMGR_URL]" envReplace="true"/>
+      <property name="PCS_MetFileExtension" value="met"/>
+      <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory"/>
+      <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
+      <property name="SolrUrl" value="[SOLR_URL]" envReplace="true"/>
+      <property name="PYTHON_EXECUTABLE" value="[PYTHON_EXECUTABLE]" envReplace="true"/>
+      <property name="OcrModel" value="paddle"/>
+    </configuration>
+    <requiredMetFields/>
+  </task>
+
+  <!-- After IngestInPlace OCR/Tika, score each Solr doc against the
+       collection golden key/value sets (ETLlib Jaccard). -->
+  <task id="urn:imagecat:IndexMetadataJaccard" name="IndexMetadataJaccard" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+    <conditions>
+      <!-- Holds this task, and therefore the two after it, until every
+           chunk has been OCR'd. Without it these three run once per
+           chunk over the whole corpus. -->
+      <condition id="urn:imagecat:OcrSettled"/>
+    </conditions>
+    <configuration>
+      <property name="PGETask_Name" value="IndexMetadataJaccard"/>
+      <property name="PGETask_ConfigFilePath" value="[PGE_ROOT]/policy/PgeConfig_IndexMetadataJaccard.xml" envReplace="true"/>
+      <property name="PGETask_DumpMetadata" value="true"/>
+      <property name="PCS_WorkflowManagerUrl" value="[WORKFLOW_URL]" envReplace="true"/>
+      <property name="PCS_FileManagerUrl" value="[FILEMGR_URL]" envReplace="true"/>
+      <property name="PCS_MetFileExtension" value="met"/>
+      <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory"/>
+      <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
+      <property name="SolrUrl" value="[SOLR_URL]" envReplace="true"/>
+    </configuration>
+    <requiredMetFields/>
+  </task>
+
+  <!-- After IngestInPlace OCR, increment CLIP/FAISS for ImageSpace.
+       Script no-ops unless IMAGE_SPACE_HOME is set on the workflow manager. -->
+  <task id="urn:imagecat:IndexImageSpace" name="IndexImageSpace" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+    <conditions/>
+    <configuration>
+      <property name="PGETask_Name" value="IndexImageSpace"/>
+      <property name="PGETask_ConfigFilePath" value="[PGE_ROOT]/policy/PgeConfig_IndexImageSpace.xml" envReplace="true"/>
+      <property name="PGETask_DumpMetadata" value="true"/>
+      <property name="PCS_WorkflowManagerUrl" value="[WORKFLOW_URL]" envReplace="true"/>
+      <property name="PCS_FileManagerUrl" value="[FILEMGR_URL]" envReplace="true"/>
+      <property name="PCS_MetFileExtension" value="met"/>
+      <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory"/>
+      <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
+      <property name="SolrUrl" value="[SOLR_URL]" envReplace="true"/>
+    </configuration>
+    <requiredMetFields/>
+  </task>
+
+  <!-- After CLIP, increment foreground/background CLIP. No-op unless
+       IMAGE_SPACE_HOME is set. Needs rembg in the ImageSpace embed venv. -->
+  <task id="urn:imagecat:IndexImageSpaceFgBg" name="IndexImageSpaceFgBg" class="org.apache.oodt.cas.pge.StdPGETaskInstance">
+    <conditions/>
+    <configuration>
+      <property name="PGETask_Name" value="IndexImageSpaceFgBg"/>
+      <property name="PGETask_ConfigFilePath" value="[PGE_ROOT]/policy/PgeConfig_IndexImageSpaceFgBg.xml" envReplace="true"/>
+      <property name="PGETask_DumpMetadata" value="true"/>
+      <property name="PCS_WorkflowManagerUrl" value="[WORKFLOW_URL]" envReplace="true"/>
+      <property name="PCS_FileManagerUrl" value="[FILEMGR_URL]" envReplace="true"/>
+      <property name="PCS_MetFileExtension" value="met"/>
+      <property name="PCS_ClientTransferServiceFactory" value="org.apache.oodt.cas.filemgr.datatransfer.InPlaceDataTransferFactory"/>
+      <property name="PCS_ActionRepoFile" value="file:[CRAWLER_HOME]/policy/crawler-config.xml" envReplace="true"/>
+      <property name="SolrUrl" value="[SOLR_URL]" envReplace="true"/>
     </configuration>
     <requiredMetFields/>
   </task>

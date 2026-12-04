@@ -1,0 +1,11 @@
+target/
+.venv/
+__pycache__/
+*.pyc
+*.iml
+.idea/
+.DS_Store
+*.bak
+imagespace/web/node_modules/
+imagespace/web/dist/
+imagespace/data/
